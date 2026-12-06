@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import Evaluation from './components/Evaluation';
+import { lazy, Suspense } from 'react';
 import HowItWorks from './components/HowItWorks';
 import Playground from './components/Playground';
+const Explainer = lazy(() => import('./explainer/Explainer'));
 import { loadData, type AppData } from './lib/data';
 import { models, type LoadProgress } from './lib/models';
 
@@ -21,6 +23,22 @@ export default function App() {
   const [dl, setDl] = useState<Record<string, LoadProgress>>({});
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [pendingQuery, setPendingQuery] = useState<string | null>(null);
+  const [route, setRoute] = useState(() => (location.hash.startsWith('#/explain') ? 'explain' : 'main'));
+
+  useEffect(() => {
+    const onHash = () => {
+      const next = location.hash.startsWith('#/explain') ? 'explain' : 'main';
+      setRoute(next);
+      if (next === 'explain') window.scrollTo({ top: 0 });
+      else {
+        const id = location.hash.slice(1);
+        // the main sections mount on the next frame when coming back from the walkthrough
+        requestAnimationFrame(() => (id ? document.getElementById(id)?.scrollIntoView() : window.scrollTo({ top: 0 })));
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -75,6 +93,9 @@ export default function App() {
           RAG, visualised
         </span>
         <div className="links">
+          <a href="#/explain" className={route === 'explain' ? 'active' : ''}>
+            ▶ Walkthrough
+          </a>
           <a href="#playground">Playground</a>
           <a href="#evaluation">Evaluation</a>
           <a href="#how">Architecture</a>
@@ -86,6 +107,13 @@ export default function App() {
           {theme === 'dark' ? '☀︎ Light' : '☾ Dark'}
         </button>
       </nav>
+      {route === 'explain' ? (
+        <main>
+          <Suspense fallback={<div className="loader">Loading the walkthrough…</div>}>
+            <Explainer data={data} modelsReady={modelsReady} dark={theme === 'dark'} />
+          </Suspense>
+        </main>
+      ) : (
       <main>
         <header className="hero">
           <div>
@@ -107,6 +135,9 @@ export default function App() {
                 ),
               )}
             </div>
+            <a className="btn primary hero-cta" href="#/explain">
+              ▶ Watch the animated walkthrough
+            </a>
             {!modelsReady && (
               <div style={{ marginTop: 20, maxWidth: 520 }}>
                 <div className="small muted">
@@ -156,6 +187,7 @@ export default function App() {
         />
         <HowItWorks manifest={data.manifest} evalData={data.evalData} />
       </main>
+      )}
       <footer>
         Built by Carlos Fernández-Yáñez · Data: BEIR SciFact (CC BY-NC 2.0) · Models: BAAI bge-small-en-v1.5,
         cross-encoder/ms-marco-MiniLM-L-6-v2

@@ -36,4 +36,6 @@ export const models = {
     call<{ vector: Float32Array; ms: number }>({ type: 'embed', text, pooling }),
   rerank: (query: string, docs: string[], onProgress?: (done: number, total: number) => void) =>
     call<{ scores: number[]; ms: number }>({ type: 'rerank', query, docs }, (m) => onProgress?.(m.done, m.total)),
+  tokenize: (model: 'embedder' | 'reranker', text: string, pair?: string) =>
+    call<{ ids: number[]; tokens: string[] }>({ type: 'tokenize', model, text, pair }),
 };

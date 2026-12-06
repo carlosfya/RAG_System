@@ -321,6 +321,8 @@ def main(fresh: bool) -> None:
         log("UMAP projection")
         return umap.UMAP(n_neighbors=15, min_dist=0.08, metric="cosine", random_state=42).fit_transform(emb["bge"])
     xy = cached("umap_bge", project, fresh)
+    from pca3d import export_pca
+    export_pca(emb["bge"], OUT / "pca.json")
     from sklearn.cluster import KMeans
     k = 16
     cl = KMeans(n_clusters=k, n_init=10, random_state=0).fit_predict(emb["bge"])

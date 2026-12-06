@@ -7,11 +7,32 @@ export interface TermContribution {
   df: number;
 }
 
+export interface DocExplanation {
+  doc: number;
+  dl: number;
+  avgdl: number;
+  norm: number; // k1 · (1 − b + b · dl / avgdl)
+  terms: { term: string; tf: number; idf: number; df: number; score: number }[];
+  total: number;
+}
+
+function binarySearch(a: Int32Array, v: number): number {
+  let lo = 0;
+  let hi = a.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    if (a[m] === v) return m;
+    if (a[m] < v) lo = m + 1;
+    else hi = m - 1;
+  }
+  return -1;
+}
+
 export class BM25 {
   readonly n: number;
   readonly avgdl: number;
-  private docLen: Float64Array;
-  private postings = new Map<string, { docs: Int32Array; tfs: Int32Array }>();
+  readonly docLen: Float64Array;
+  private postingsMap = new Map<string, { docs: Int32Array; tfs: Int32Array }>();
   readonly idf = new Map<string, number>();
 
   constructor(docs: string[], readonly k1 = 0.9, readonly b = 0.4) {
@@ -39,7 +60,7 @@ export class BM25 {
         docsArr[j / 2] = arr[j];
         tfs[j / 2] = arr[j + 1];
       }
-      this.postings.set(t, { docs: docsArr, tfs });
+      this.postingsMap.set(t, { docs: docsArr, tfs });
       const df = docsArr.length;
       this.idf.set(t, Math.log(1 + (this.n - df + 0.5) / (df + 0.5)));
     }
@@ -50,14 +71,36 @@ export class BM25 {
     return tokenize(query).map((term) => ({
       term,
       idf: this.idf.get(term) ?? 0,
-      df: this.postings.get(term)?.docs.length ?? 0,
+      df: this.postingsMap.get(term)?.docs.length ?? 0,
     }));
+  }
+
+  /** Documents that contain a term (the term's postings list). */
+  postings(term: string): Int32Array {
+    return this.postingsMap.get(term)?.docs ?? new Int32Array(0);
+  }
+
+  /** Full BM25 breakdown of one (query, document) pair: every factor of the formula, per term. */
+  explainDoc(query: string, doc: number): DocExplanation {
+    const dl = this.docLen[doc];
+    const norm = this.k1 * (1 - this.b + (this.b * dl) / this.avgdl);
+    const terms = tokenize(query).map((term) => {
+      const p = this.postingsMap.get(term);
+      let tf = 0;
+      if (p) {
+        const j = binarySearch(p.docs, doc);
+        if (j >= 0) tf = p.tfs[j];
+      }
+      const idf = this.idf.get(term) ?? 0;
+      return { term, tf, idf, df: p?.docs.length ?? 0, score: tf ? (idf * tf * (this.k1 + 1)) / (tf + norm) : 0 };
+    });
+    return { doc, dl, avgdl: this.avgdl, norm, terms, total: terms.reduce((a, t) => a + t.score, 0) };
   }
 
   scores(query: string): Float64Array {
     const s = new Float64Array(this.n);
     for (const term of tokenize(query)) {
-      const p = this.postings.get(term);
+      const p = this.postingsMap.get(term);
       if (!p) continue;
       const idf = this.idf.get(term)!;
       for (let j = 0; j < p.docs.length; j++) {

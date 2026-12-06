@@ -15,7 +15,8 @@ env.allowLocalModels = false;
 type Req =
   | { id: number; type: 'load'; embedder: string; reranker: string }
   | { id: number; type: 'embed'; text: string; pooling: 'cls' | 'mean' }
-  | { id: number; type: 'rerank'; query: string; docs: string[] };
+  | { id: number; type: 'rerank'; query: string; docs: string[] }
+  | { id: number; type: 'tokenize'; model: 'embedder' | 'reranker'; text: string; pair?: string };
 
 let embedder: FeatureExtractionPipeline | null = null;
 let ceTok: PreTrainedTokenizer | null = null;
@@ -56,6 +57,12 @@ self.onmessage = async (e: MessageEvent<Req>) => {
       const t0 = performance.now();
       const out = await embedder!(req.text, { pooling: req.pooling, normalize: true });
       post({ id: req.id, type: 'done', vector: new Float32Array(out.data as Float32Array), ms: performance.now() - t0 });
+    } else if (req.type === 'tokenize') {
+      // Real sub-word pieces + ids, so the walkthrough shows exactly what the transformer receives.
+      const tok = req.model === 'embedder' ? embedder!.tokenizer : ceTok!;
+      const tokens = tok.tokenize(req.text, { pair: req.pair ?? null, add_special_tokens: true });
+      const ids = tok.encode(req.text, { text_pair: req.pair ?? null });
+      post({ id: req.id, type: 'done', ids, tokens });
     } else if (req.type === 'rerank') {
       const t0 = performance.now();
       const scores: number[] = [];

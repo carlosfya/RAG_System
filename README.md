@@ -12,8 +12,11 @@ running entirely in the browser.**
 
 ## What it does
 
+![Animated walkthrough — the query in a 3-D map of the corpus](docs/walkthrough-3d.png)
+
 | | |
 |---|---|
+| 🎬 **Animated walkthrough** | A 19-scene, ~5-minute animated explainer (English / Spanish) that follows *your* query from start to finish, built from the real intermediate numbers: tokenisation and stop-words, the inverted index lighting up all 5,183 documents, IDF and every factor of BM25 on the top document, real WordPiece tokens, the 12-layer transformer, the 384-d vector, a rotating 3-D PCA map of the corpus with the query placed exactly, cosine similarity as an angle and as a running dot product, min-max fusion, the cross-encoder's logits, the β-blend reordering, the prompt sent to the LLM, and nDCG / Recall / MRR computed step by step. Play, pause, scrub, change speed; it is meant for someone who has never heard of RAG. |
 | 🔎 **Playground** | Type a scientific claim (or pick one of the 300 SciFact test queries) and follow it through the pipeline: its BM25 terms weighted by IDF, its 384-d embedding as a heatmap, the top-10 of each retriever side by side, how rank fusion blends them, and a slope chart of how the cross-encoder reorders the candidates. Ground-truth relevant documents are marked ✓. |
 | 🗺️ **Embedding space** | All 5,183 abstracts projected to 2-D with UMAP and labelled by topic (k-means + c-TF-IDF). The live query is placed among its nearest neighbours, with lines to the documents it retrieved. Zoom, pan, hover. |
 | 📊 **Evaluation dashboard** | 12 retrieval pipelines scored on 300 held-out queries with Recall@k, MRR@10, nDCG@10, MAP and Precision: a sortable leaderboard, Recall@k curves, dev-vs-test sweeps of the fusion weight α and the reranker blend β, a rerank-depth sweep, and a per-query scatter of reranking gains (click any dot to replay that query). |
@@ -45,6 +48,8 @@ First stage retrieves 100 candidates; rerankers rescore the top 20. int8 vectors
 <!-- RESULTS:END -->
 
 ![Evaluation dashboard](docs/evaluation.png)
+
+![Animated walkthrough — BM25 scored by hand on the top document](docs/walkthrough-bm25.png)
 
 Hyper-parameters (fusion weight α, reranker blend β) are tuned on a **dev split of 200 SciFact training claims** and
 only then measured on the 300 test claims.
@@ -101,12 +106,14 @@ offline evaluation numbers describe exactly what the playground does.
 ```
 pipeline/            offline indexing + evaluation (Python)
   build.py           end-to-end: embed, retrieve, rerank, evaluate, project, export
+  pca3d.py           3-D PCA of the embeddings for the walkthrough (query projected exactly in the browser)
   rag/               tokenizer, BM25, fusion, metrics (mirrored in TypeScript)
   tests/             pytest unit tests
 web/                 React + TypeScript + Vite single-page app
   public/data/       artefacts produced by build.py (corpus, int8 vectors, map, eval results)
   src/lib/           browser retrieval engine, model worker client, Claude generation
   src/components/    playground, embedding map, evaluation dashboard, charts
+  src/explainer/     animated walkthrough: scene engine (SVG + canvas) and 19 query-driven scenes
 .github/workflows/   CI (tests + build) and GitHub Pages deployment
 ```
 
