@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { diverging } from '../components/charts';
 import { RankBars, SubTitle } from './common';
+import type { ExplainData } from './prepare';
 import {
   CanvasLayer,
   Card,
@@ -113,24 +114,58 @@ function WordPiece({ ex, t, W, portrait, lang }: SceneProps) {
 }
 
 // ======================================================================= 9. transformer
-// Deterministic pseudo-attention used for the illustration (the real weights are not exposed by
-// the ONNX model): each token attends to itself, its neighbours, [CLS] and pieces of the same word.
-function attnTargets(toks: string[], i: number): number[] {
-  const out = new Set<number>([0]);
-  if (i > 0) out.add(i - 1);
-  if (i < toks.length - 1) out.add(i + 1);
-  if (toks[i]?.startsWith('##') && i > 1) out.add(i - 2);
-  const h = (i * 2654435761) % toks.length;
-  out.add(h);
-  out.delete(i);
-  return [...out].slice(0, 3);
+// Real attention: ex.attn holds the embedder's attention for prefix+query, averaged over its 12
+// heads. att(l, i, j) = share of token i's attention that goes to token j in layer l+1.
+function att(ex: ExplainData, l: number, i: number, j: number): number {
+  const a = ex.attn!;
+  return a.data[(l * a.seq + i) * a.seq + j];
+}
+
+// Which positions of the full token list are drawn (long queries keep the first maxT-1 and [SEP]).
+function shownIndex(n: number, maxT: number): number[] {
+  return n > maxT ? [...Array.from({ length: maxT - 1 }, (_, i) => i), n - 1] : Array.from({ length: n }, (_, i) => i);
+}
+
+// What [CLS] reads from in the last layer: the tokens that end up shaping the query vector.
+export function clsReads(ex: ExplainData, k = 3): { tok: string; j: number; w: number }[] {
+  if (!ex.attn) return [];
+  const L = ex.attn.layers - 1;
+  const toks = ex.wp.tokens;
+  return toks
+    .map((tok, j) => ({ tok, j, w: att(ex, L, 0, j) }))
+    .filter((x) => x.j > ex.wp.prefix && !isSpecial(x.tok) && /\w/.test(x.tok))
+    .sort((a, b) => b.w - a.w)
+    .slice(0, k);
 }
 
 function Transformer({ ex, t, W, portrait, lang }: SceneProps) {
   const toks = ex.wp.tokens;
   const maxT = portrait ? 18 : 30;
-  const shown = toks.length > maxT ? [...toks.slice(0, maxT - 1), toks[toks.length - 1]] : toks;
+  const idx = useMemo(() => shownIndex(toks.length, maxT), [toks.length, maxT]);
+  const shown = idx.map((i) => toks[i]);
   const nT = shown.length;
+  // For every layer and shown token: its 2 strongest links to other shown tokens (real weights).
+  const links = useMemo(() => {
+    if (!ex.attn) return null;
+    return Array.from({ length: ex.attn.layers }, (_, l) =>
+      idx.map((oi, p) =>
+        idx
+          .map((oj, q) => ({ q, w: att(ex, l, oi, oj) }))
+          .filter((x) => x.q !== p)
+          .sort((a, b) => b.w - a.w)
+          .slice(0, 2),
+      ),
+    );
+  }, [ex, idx]);
+  // [CLS] row of the last layer, normalised to its strongest non-[CLS] target.
+  const clsRow = useMemo(() => {
+    if (!ex.attn) return null;
+    const row = idx.map((oj) => att(ex, ex.attn!.layers - 1, 0, oj));
+    const m = Math.max(...row.slice(1));
+    return row.map((w) => w / m);
+  }, [ex, idx]);
+  const clsK = seg(t, 10.4, 11.2);
+  const reads = clsReads(ex);
   const layers = 12;
   const area = portrait ? { x: 40, y: 230, w: W - 80, h: 540 } : { x: 80, y: 80, w: 820, h: 470 };
   const xs = (i: number) => area.x + (nT === 1 ? area.w / 2 : (i / (nT - 1)) * area.w);
@@ -159,15 +194,15 @@ function Transformer({ ex, t, W, portrait, lang }: SceneProps) {
         if (o <= 0.01) return null;
         return (
           <g key={l} opacity={o}>
-            {shown.map((_, i) =>
-              attnTargets(shown, i).map((j) => (
+            {links?.[l].map((ls, i) =>
+              ls.map(({ q: j, w }) => (
                 <path
                   key={`${i}-${j}`}
                   d={`M${xs(j)},${ly(l)} C${xs(j)},${ly(l) - 40} ${xs(i)},${ly(l + 1) + 40} ${xs(i)},${ly(l + 1)}`}
                   fill="none"
-                  stroke={j === 0 ? 'var(--series-2)' : 'var(--series-1)'}
-                  strokeWidth={1.3}
-                  opacity={0.55}
+                  stroke={isSpecial(shown[j]) ? 'var(--series-2)' : 'var(--series-1)'}
+                  strokeWidth={0.6 + 5 * w}
+                  opacity={0.2 + 0.75 * Math.min(1, w / 0.35)}
                 />
               )),
             )}
@@ -186,7 +221,7 @@ function Transformer({ ex, t, W, portrait, lang }: SceneProps) {
               key={`${l}-${i}`}
               cx={xs(i)}
               cy={ly(l)}
-              r={special && l === layers ? r + 4 * outK : r}
+              r={l === layers && clsRow ? (special ? r + 4 * outK : r + 7 * clsK * clsRow[i]) : r}
               fill={special ? 'var(--series-2)' : `color-mix(in srgb, var(--series-1) ${Math.round(30 + 70 * (l / layers))}%, var(--surface-1))`}
               stroke="var(--surface-1)"
               strokeWidth={1.5}
@@ -207,9 +242,25 @@ function Transformer({ ex, t, W, portrait, lang }: SceneProps) {
           …
         </text>
       )}
-      <Label x={area.x + area.w} y={area.y - 28 + (portrait ? 0 : 0)} anchor="end" size={13} o={fade(t, 2)}>
-        {L(lang, 'attention lines are illustrative', 'las líneas de atención son ilustrativas')}
+      <Label x={area.x + area.w} y={area.y - 28} anchor="end" size={13} o={fade(t, 2) * (1 - clsK * (1 - seg(t, 11.4, 12)))}>
+        {ex.attn
+          ? L(lang, 'real attention for this query · mean of 12 heads · 2 strongest links per token', 'atención real de esta consulta · media de 12 cabezas · 2 enlaces más fuertes por token')
+          : L(lang, 'attention weights unavailable in this browser', 'pesos de atención no disponibles en este navegador')}
       </Label>
+      {/* what [CLS] reads in the last layer: bigger dots on the top row + the top words named */}
+      {reads.length > 0 && clsK > 0 && (
+        <g opacity={clsK * (1 - seg(t, 11.4, 12))}>
+          {[...reads].sort((a, b) => a.j - b.j).map((r, k) => {
+            const p = idx.indexOf(r.j);
+            if (p < 0) return null;
+            return (
+              <text key={k} x={xs(p)} y={ly(layers) - 20 - (k % 3) * 16} textAnchor="middle" fontSize={13} fontWeight={700} fontFamily="var(--mono)" fill="var(--series-2)">
+                {trunc(r.tok, 10)} {Math.round(r.w * 100)}%
+              </text>
+            );
+          })}
+        </g>
+      )}
       {/* CLS → vector */}
       {outK > 0 && (
         <g>
@@ -702,12 +753,18 @@ export const SEMANTIC_SCENES: SceneDef[] = [
     title: { en: 'A transformer reads in context', es: 'Un transformer lee en contexto' },
     duration: 16,
     Component: Transformer,
-    beats: () => [
+    beats: (ex) => {
+      const reads = clsReads(ex);
+      return [
       { at: 0, en: 'Each token starts as a vector looked up from its ID. Then 12 transformer layers refine them.', es: 'Cada token empieza como un vector buscado por su ID. Luego 12 capas transformer lo refinan.' },
       { at: 2, en: 'In every layer, each token "attends" to the others — mixing in information from the words around it. That is how "cell" learns whether it means biology or a prison.', es: 'En cada capa, cada token "atiende" a los demás — mezclando información de las palabras de alrededor. Así "cell" aprende si es biología o una cárcel.' },
-      { at: 8, en: 'Layer by layer the vectors become more about meaning and less about spelling.', es: 'Capa a capa los vectores hablan más de significado y menos de ortografía.' },
+      { at: 8, en: 'Every line is a real weight from the model running on your query: thicker = stronger. Much of the attention goes to [CLS], [SEP] and punctuation; real BERT-style models use them as a "resting place" when nothing else is relevant.', es: 'Cada línea es un peso real del modelo procesando tu consulta: más gruesa = más fuerte. Mucha atención va a [CLS], [SEP] y la puntuación; los modelos tipo BERT reales los usan como "lugar de descanso" cuando nada más es relevante.' },
+      ...(reads.length
+        ? [{ at: 10.4, en: `In the last layer, among your own words, [CLS] reads most from ${reads.map((r) => `"${r.tok}" (${Math.round(r.w * 100)}%)`).join(', ')}. Bigger dots = more attention.`, es: `En la última capa, entre tus propias palabras, [CLS] lee sobre todo de ${reads.map((r) => `"${r.tok}" (${Math.round(r.w * 100)}%)`).join(', ')}. Puntos más grandes = más atención.` }]
+        : []),
       { at: 11.4, en: 'The final vector of the special [CLS] token, which has gathered information from the whole sentence, becomes the embedding of your query.', es: 'El vector final del token especial [CLS], que ha reunido información de toda la frase, se convierte en el embedding de tu consulta.' },
-    ],
+    ];
+    },
   },
   {
     id: 'vector',

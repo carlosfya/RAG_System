@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppData } from '../lib/data';
 import type { AnswerPart } from '../lib/generate';
+import { KEY_STORE, MODEL_STORE, cachedAnswer, saveAnswer, sourcesFor } from '../lib/answerCache';
 import type { SearchRun } from '../lib/types';
 
-const KEY = 'rag-demo-anthropic-key';
+const KEY = KEY_STORE;
 
 const GEN_MODELS = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
@@ -14,25 +15,23 @@ const GEN_MODELS = [
 /** Optional generation step. The visitor's key stays in sessionStorage and is sent only to the Claude API. */
 export function Answer({ run, data }: { run: SearchRun; data: AppData }) {
   const [key, setKey] = useState(() => sessionStorage.getItem(KEY) ?? '');
-  const [model, setModel] = useState(GEN_MODELS[0].id);
+  const [model, setModel] = useState(() => sessionStorage.getItem(MODEL_STORE) ?? GEN_MODELS[0].id);
   const [parts, setParts] = useState<AnswerPart[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const sources = run.final.slice(0, 5).map((f) => ({
-    doc: f.doc,
-    title: data.corpus.titles[f.doc],
-    text: data.corpus.texts[f.doc],
-  }));
+  const sources = sourcesFor(run, data);
 
   useEffect(() => {
-    setParts(null);
+    // Reuse an answer already generated for this exact question and sources (e.g. by the walkthrough).
+    setParts(cachedAnswer(run.query, sourcesFor(run, data))?.parts ?? null);
     setError(null);
     abort.current?.abort();
-  }, [run]);
+  }, [run, data]);
 
   const go = async () => {
     sessionStorage.setItem(KEY, key);
+    sessionStorage.setItem(MODEL_STORE, model);
     abort.current?.abort();
     abort.current = new AbortController();
     setBusy(true);
@@ -41,7 +40,8 @@ export function Answer({ run, data }: { run: SearchRun; data: AppData }) {
     try {
       // The SDK is only downloaded when someone actually asks for an answer.
       const { generateAnswer } = await import('../lib/generate');
-      await generateAnswer(key, model, run.query, sources, setParts, abort.current.signal);
+      const done = await generateAnswer(key, model, run.query, sources, setParts, abort.current.signal);
+      saveAnswer(run.query, sources, { model, parts: done });
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
     } finally {

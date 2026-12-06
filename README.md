@@ -107,10 +107,13 @@ offline evaluation numbers describe exactly what the playground does.
 pipeline/            offline indexing + evaluation (Python)
   build.py           end-to-end: embed, retrieve, rerank, evaluate, project, export
   pca3d.py           3-D PCA of the embeddings for the walkthrough (query projected exactly in the browser)
+  export_attention_model.py  re-exports bge-small to ONNX with its attention weights as an extra output,
+                     so the walkthrough draws the model's real attention for each query
   rag/               tokenizer, BM25, fusion, metrics (mirrored in TypeScript)
   tests/             pytest unit tests
 web/                 React + TypeScript + Vite single-page app
   public/data/       artefacts produced by build.py (corpus, int8 vectors, map, eval results)
+  public/models/     the self-hosted int8 embedder with attention outputs (34 MB, cached by the browser)
   src/lib/           browser retrieval engine, model worker client, Claude generation
   src/components/    playground, embedding map, evaluation dashboard, charts
   src/explainer/     animated walkthrough: scene engine (SVG + canvas) and 19 query-driven scenes

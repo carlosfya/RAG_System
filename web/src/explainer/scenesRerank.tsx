@@ -1,4 +1,6 @@
 // Chapters 3–5: hybrid fusion, cross-encoder reranking, the final answer, evaluation and recap.
+import { useEffect, useState } from 'react';
+import type { StoredAnswer } from '../lib/answerCache';
 import { Journey, SubTitle } from './common';
 import {
   Card,
@@ -412,6 +414,44 @@ function Blend({ ex, t, W, portrait, lang }: SceneProps) {
 }
 
 // ======================================================================= 17. final top-k + generation
+// The real answer (if any) resolves once per walkthrough; remember it so seeking does not flash.
+const resolved = new WeakMap<ExplainData, StoredAnswer | null>();
+function useAnswer(ex: ExplainData): { answer: StoredAnswer | null; pending: boolean } {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (!resolved.has(ex))
+      ex.answer.then((a) => {
+        resolved.set(ex, a);
+        if (live) bump((n) => n + 1);
+      });
+    return () => {
+      live = false;
+    };
+  }, [ex]);
+  return { answer: resolved.get(ex) ?? null, pending: !resolved.has(ex) };
+}
+
+// Answer text as words, with each citation as its own "[n]" word, greedily wrapped into lines.
+function answerLines(a: StoredAnswer, width: number): { w: string; cite: boolean }[][] {
+  const words: { w: string; cite: boolean }[] = [];
+  for (const p of a.parts) {
+    for (const w of p.text.split(/\s+/).filter(Boolean)) words.push({ w, cite: false });
+    for (const si of [...new Set(p.citations.map((c) => c.sourceIndex))]) words.push({ w: `[${si + 1}]`, cite: true });
+  }
+  const lines: { w: string; cite: boolean }[][] = [[]];
+  let len = 0;
+  for (const wd of words) {
+    if (len + wd.w.length + 1 > width && len > 0) {
+      lines.push([]);
+      len = 0;
+    }
+    lines[lines.length - 1].push(wd);
+    len += wd.w.length + 1;
+  }
+  return lines;
+}
+
 function Final({ ex, t, W, portrait, lang }: SceneProps) {
   const top = ex.run.final.slice(0, 5);
   const cardW = portrait ? W - 40 : 520;
@@ -424,6 +464,7 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
   const ans = portrait ? { x: 20, y: 790, w: W - 40, h: 100 } : { x: 640, y: 520, w: 520, h: 130 };
   const typing = lin(t, 10.5, 14.5);
   const ansLines = [0.92, 0.85, 0.6];
+  const { answer, pending } = useAnswer(ex);
   return (
     <g>
       {top.map((f, i) => {
@@ -491,25 +532,51 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
       <DrawPath d={`M${llm.x + llm.w / 2},${llm.y + llm.h} L${llm.x + llm.w / 2},${ans.y - 4}`} k={seg(t, 10, 10.5)} arrow />
       <g opacity={fade(t, 10.2)}>
         <Card x={ans.x} y={ans.y} w={ans.w} h={ans.h} accent="var(--good)">
-          {ansLines.map((f, i) => {
-            const w = (ans.w - 60) * f * clamp(typing * 3 - i);
-            return (
-              <g key={i}>
-                <rect x={ans.x + 24} y={ans.y + 22 + i * (portrait ? 22 : 30)} width={Math.max(0, w)} height={10} rx={5} fill="var(--axis)" />
-                {w > (ans.w - 60) * f * 0.98 && (
-                  <g transform={`translate(${ans.x + 24 + w + 6} ${ans.y + 27 + i * (portrait ? 22 : 30)})`}>
-                    <rect x={0} y={-10} width={26} height={20} rx={6} fill="var(--series-1)" />
-                    <text x={13} y={5} textAnchor="middle" fontSize={12} fontWeight={800} fill="#fff">
-                      {[1, 3, 2][i]}
+          {answer
+            ? (() => {
+                const lines = answerLines(answer, portrait ? 66 : 62);
+                const maxL = portrait ? 4 : 5;
+                const total = lines.slice(0, maxL).reduce((n, ln) => n + ln.length, 0);
+                let left = Math.floor(typing * total);
+                return lines.slice(0, maxL).map((ln, i) => {
+                  const vis = ln.slice(0, Math.max(0, left));
+                  left -= ln.length;
+                  const more = i === maxL - 1 && lines.length > maxL && vis.length === ln.length;
+                  return (
+                    <text key={i} x={ans.x + 22} y={ans.y + 28 + i * 21} fontSize={14} fill="var(--text-primary)">
+                      {vis.map((wd, k) => (
+                        <tspan key={k} fill={wd.cite ? 'var(--series-1)' : undefined} fontWeight={wd.cite ? 800 : undefined}>
+                          {(k ? ' ' : '') + wd.w}
+                        </tspan>
+                      ))}
+                      {more ? ' …' : ''}
                     </text>
+                  );
+                });
+              })()
+            : ansLines.map((f, i) => {
+                const w = (ans.w - 60) * f * clamp(typing * 3 - i);
+                return (
+                  <g key={i} opacity={pending ? 0.5 + 0.5 * Math.sin(t * 4) : 1}>
+                    <rect x={ans.x + 24} y={ans.y + 22 + i * (portrait ? 22 : 30)} width={Math.max(0, w)} height={10} rx={5} fill="var(--axis)" />
+                    {!pending && w > (ans.w - 60) * f * 0.98 && (
+                      <g transform={`translate(${ans.x + 24 + w + 6} ${ans.y + 27 + i * (portrait ? 22 : 30)})`}>
+                        <rect x={0} y={-10} width={26} height={20} rx={6} fill="var(--series-1)" />
+                        <text x={13} y={5} textAnchor="middle" fontSize={12} fontWeight={800} fill="#fff">
+                          {[1, 3, 2][i]}
+                        </text>
+                      </g>
+                    )}
                   </g>
-                )}
-              </g>
-            );
-          })}
+                );
+              })}
         </Card>
         <text x={ans.x} y={ans.y + ans.h + 22} fontSize={13} fill="var(--text-secondary)" opacity={portrait ? 0 : 1}>
-          {L(lang, 'illustration · try it for real in the Playground with your own API key', 'ilustración · pruébalo de verdad en el Playground con tu propia API key')}
+          {answer
+            ? L(lang, `real answer from ${answer.model} for this query · full text in the Playground`, `respuesta real de ${answer.model} para esta consulta · texto completo en el Playground`)
+            : pending
+              ? L(lang, 'Claude is writing the real answer with your API key…', 'Claude está escribiendo la respuesta real con tu API key…')
+              : L(lang, 'placeholder · add your API key in the Playground to see the real answer here', 'marcador · añade tu API key en el Playground para ver aquí la respuesta real')}
         </text>
       </g>
     </g>
@@ -518,9 +585,10 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
 
 // ======================================================================= 18. evaluation
 function Evaluation({ ex, t, W, portrait, lang }: SceneProps) {
-  const real = !!ex.metrics;
-  const ranks = ex.metrics?.ranks ?? [1, 4];
-  const nRel = ex.relevant?.size ?? 2;
+  const g = ex.grade;
+  const own = g.claim === null;
+  const ranks = g.ranks;
+  const nRel = g.relevant.size;
   const slots = 10;
   const x0 = portrait ? 30 : 80;
   const sw = (W - 2 * x0) / slots;
@@ -535,22 +603,22 @@ function Evaluation({ ex, t, W, portrait, lang }: SceneProps) {
   const by = ex.data.evalData.configs;
   const pick = ['bm25', 'dense_bge', 'hybrid_convex', 'hybrid_convex+ce_mix'];
   const bars = pick.map((id) => by.find((c) => c.id === id)!).filter(Boolean);
-  const finalDocs = ex.run.final.slice(0, slots).map((f) => f.doc);
+  const finalDocs = g.finalIds.slice(0, slots);
   const bars0 = portrait ? 650 : 520;
   return (
     <g>
       {wrap(
-        real
+        own
           ? L(lang, `This claim is in the test set: experts marked ${nRel} relevant document${nRel > 1 ? 's' : ''}`, `Esta afirmación está en el test: los expertos marcaron ${nRel} documento${nRel > 1 ? 's' : ''} relevante${nRel > 1 ? 's' : ''}`)
-          : L(lang, 'Your own query has no ground truth — example ranking with 2 relevant docs:', 'Tu consulta no tiene ground truth — ranking de ejemplo con 2 docs relevantes:'),
+          : L(lang, `Your query has no labels, so we grade the closest labelled claim (${nRel} relevant): "${trunc(g.claim!, portrait ? 60 : 90)}"`, `Tu consulta no tiene etiquetas, así que calificamos el claim etiquetado más cercano (${nRel} relevante${nRel > 1 ? 's' : ''}): "${trunc(g.claim!, portrait ? 60 : 90)}"`),
         portrait ? 52 : 120,
-      ).map((ln, i) => (
-        <Label key={i} x={x0} y={(portrait ? 40 : 60) + i * 22} size={17} weight={700} fill="var(--text-primary)" o={fade(t, 0)}>
+      ).slice(0, 2).map((ln, i) => (
+        <Label key={i} x={x0} y={(portrait ? 30 : 46) + i * 22} size={own ? 17 : 15} weight={700} fill="var(--text-primary)" o={fade(t, 0)}>
           {ln}
         </Label>
       ))}
-      <Label x={x0} y={portrait ? 98 : 88} size={14} o={fade(t, 0.5)}>
-        {L(lang, 'our final top 10 →', 'nuestro top 10 final →')}
+      <Label x={x0} y={portrait ? 98 : own ? 88 : 110} size={14} o={fade(t, 0.5)}>
+        {own ? L(lang, 'our final top 10 →', 'nuestro top 10 final →') : L(lang, 'our final top 10 for that claim →', 'nuestro top 10 final para ese claim →')}
       </Label>
       {Array.from({ length: slots }, (_, i) => {
         const r = i + 1;
@@ -562,7 +630,7 @@ function Evaluation({ ex, t, W, portrait, lang }: SceneProps) {
             <text x={x0 + i * sw + sw / 2} y={y0 + sw / 2 + 2} textAnchor="middle" fontSize={portrait ? 15 : 20} fontWeight={800} fill={hit ? '#fff' : 'var(--text-secondary)'}>
               {r}
             </text>
-            {hit && real && !portrait && (
+            {hit && !portrait && (
               <text x={x0 + i * sw + sw / 2} y={y0 - 10} textAnchor="middle" fontSize={11} fill="var(--good-text)">
                 {trunc(titleOf(ex, finalDocs[i]), 16)}
               </text>
@@ -791,7 +859,7 @@ export const RERANK_SCENES: SceneDef[] = [
     duration: 15,
     Component: Evaluation,
     beats: (ex) => [
-      { at: 0, en: ex.metrics ? 'Scientists labelled which abstracts really support or refute this claim. We can grade our ranking against them.' : 'For the 300 benchmark claims, scientists labelled which abstracts are relevant. Your custom query has none, so here is an example.', es: ex.metrics ? 'Científicos etiquetaron qué resúmenes realmente apoyan o refutan esta afirmación. Podemos calificar nuestro ranking con ellos.' : 'Para los 300 claims del benchmark, científicos etiquetaron qué resúmenes son relevantes. Tu consulta no tiene, así que va un ejemplo.' },
+      { at: 0, en: ex.metrics ? 'Scientists labelled which abstracts really support or refute this claim. We can grade our ranking against them.' : 'Only the 300 benchmark claims have expert labels. Your query has none, so we really run the pipeline on the labelled claim whose relevant abstracts are closest to your query, and grade that.', es: ex.metrics ? 'Científicos etiquetaron qué resúmenes realmente apoyan o refutan esta afirmación. Podemos calificar nuestro ranking con ellos.' : 'Solo los 300 claims del benchmark tienen etiquetas de expertos. Tu consulta no tiene, así que ejecutamos de verdad el pipeline con el claim etiquetado cuyos resúmenes relevantes están más cerca de tu consulta, y calificamos ese.' },
       { at: 3.5, en: 'nDCG rewards relevant documents, more when they appear near the top: a hit at rank 1 is worth 1, at rank 3 only 0.5.', es: 'nDCG premia los documentos relevantes, más cuanto más arriba: un acierto en la posición 1 vale 1, en la 3 solo 0,5.' },
       { at: 8, en: 'Recall asks "did we find them all?", MRR "how soon did the first one appear?".', es: 'Recall pregunta "¿los encontramos todos?", MRR "¿cuánto tardó en aparecer el primero?".' },
       { at: 11, en: 'Averaged over all 300 test claims, each stage of this pipeline earns its place.', es: 'Promediado en los 300 claims de test, cada etapa del pipeline se gana su sitio.' },

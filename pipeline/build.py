@@ -26,8 +26,9 @@ CACHE = ROOT / ".cache"
 OUT = ROOT.parent / "web" / "public" / "data"
 
 EMBEDDERS = {
-    # key: (sentence-transformers id, browser (transformers.js) id, query prefix, pooling)
-    "bge": ("BAAI/bge-small-en-v1.5", "Xenova/bge-small-en-v1.5",
+    # key: (sentence-transformers id, browser id, query prefix, pooling). A browser id without "/" is
+    # served from web/public/models/ (export_attention_model.py: bge-small that also returns attention).
+    "bge": ("BAAI/bge-small-en-v1.5", "bge-small-en-v1.5-attn",
             "Represent this sentence for searching relevant passages: ", "cls"),
     "minilm": ("sentence-transformers/all-MiniLM-L6-v2", "Xenova/all-MiniLM-L6-v2", "", "mean"),
 }
