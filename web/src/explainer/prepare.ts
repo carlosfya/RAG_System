@@ -60,10 +60,15 @@ export interface ExplainData {
   corpusWords: number;
   farDoc: { doc: number; score: number }; // the least similar document, for contrast
   // Real answer for the final scene: cached, generated with the visitor's key, or null (no key).
-  answer: Promise<StoredAnswer | null>;
+  answer: () => Promise<StoredAnswer | null>; // lazy: the API is only called when the final scene is reached
 }
 
 let corpusWordsCache = 0;
+
+function once<T>(f: () => T): () => T {
+  let v: { r: T } | null = null;
+  return () => (v ??= { r: f() }).r;
+}
 
 export async function prepareExplain(data: AppData, query: string, onStatus: (s: string) => void): Promise<ExplainData> {
   const { manifest } = data;
@@ -173,7 +178,7 @@ export async function prepareExplain(data: AppData, query: string, onStatus: (s:
     timings: run.timings,
     corpusWords: corpusWordsCache,
     farDoc: { doc: far, score: dense[far] },
-    // Started now, awaited only by the final scene; a failed call falls back to the illustration.
-    answer: answerFor(run, data).catch(() => null),
+    // Requested the first time the final scene is shown; a failed call falls back to the placeholder.
+    answer: once(() => answerFor(run, data).catch(() => null)),
   };
 }

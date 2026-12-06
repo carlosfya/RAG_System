@@ -1,6 +1,6 @@
 // Chapters 3–5: hybrid fusion, cross-encoder reranking, the final answer, evaluation and recap.
 import { useEffect, useState } from 'react';
-import type { StoredAnswer } from '../lib/answerCache';
+import { PROVIDERS, currentProvider, type StoredAnswer } from '../lib/answerCache';
 import { Journey, SubTitle } from './common';
 import {
   Card,
@@ -421,7 +421,7 @@ function useAnswer(ex: ExplainData): { answer: StoredAnswer | null; pending: boo
   useEffect(() => {
     let live = true;
     if (!resolved.has(ex))
-      ex.answer.then((a) => {
+      ex.answer().then((a) => {
         resolved.set(ex, a);
         if (live) bump((n) => n + 1);
       });
@@ -465,6 +465,7 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
   const typing = lin(t, 10.5, 14.5);
   const ansLines = [0.92, 0.85, 0.6];
   const { answer, pending } = useAnswer(ex);
+  const llmName = PROVIDERS[answer?.provider ?? currentProvider()].name;
   return (
     <g>
       {top.map((f, i) => {
@@ -526,7 +527,7 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
       <g opacity={fade(t, 9.2)}>
         <rect x={llm.x} y={llm.y} width={llm.w} height={llm.h} rx={llm.h / 2} fill="var(--text-primary)" />
         <text x={llm.x + llm.w / 2} y={llm.y + llm.h / 2 + 6} textAnchor="middle" fontSize={18} fontWeight={800} fill="var(--surface-1)">
-          Claude
+          {llmName}
         </text>
       </g>
       <DrawPath d={`M${llm.x + llm.w / 2},${llm.y + llm.h} L${llm.x + llm.w / 2},${ans.y - 4}`} k={seg(t, 10, 10.5)} arrow />
@@ -546,7 +547,7 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
                     <text key={i} x={ans.x + 22} y={ans.y + 28 + i * 21} fontSize={14} fill="var(--text-primary)">
                       {vis.map((wd, k) => (
                         <tspan key={k} fill={wd.cite ? 'var(--series-1)' : undefined} fontWeight={wd.cite ? 800 : undefined}>
-                          {(k ? ' ' : '') + wd.w}
+                          {(k && !/^[.,;:!?)]/.test(wd.w) ? ' ' : '') + wd.w}
                         </tspan>
                       ))}
                       {more ? ' …' : ''}
@@ -575,8 +576,8 @@ function Final({ ex, t, W, portrait, lang }: SceneProps) {
           {answer
             ? L(lang, `real answer from ${answer.model} for this query · full text in the Playground`, `respuesta real de ${answer.model} para esta consulta · texto completo en el Playground`)
             : pending
-              ? L(lang, 'Claude is writing the real answer with your API key…', 'Claude está escribiendo la respuesta real con tu API key…')
-              : L(lang, 'placeholder · add your API key in the Playground to see the real answer here', 'marcador · añade tu API key en el Playground para ver aquí la respuesta real')}
+              ? L(lang, `${llmName} is writing the real answer with your API key…`, `${llmName} está escribiendo la respuesta real con tu API key…`)
+              : L(lang, 'placeholder · add a Claude or Gemini API key in the Playground to see the real answer here', 'marcador · añade una API key de Claude o Gemini en el Playground para ver aquí la respuesta real')}
         </text>
       </g>
     </g>

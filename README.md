@@ -20,7 +20,7 @@ running entirely in the browser.**
 | 🔎 **Playground** | Type a scientific claim (or pick one of the 300 SciFact test queries) and follow it through the pipeline: its BM25 terms weighted by IDF, its 384-d embedding as a heatmap, the top-10 of each retriever side by side, how rank fusion blends them, and a slope chart of how the cross-encoder reorders the candidates. Ground-truth relevant documents are marked ✓. |
 | 🗺️ **Embedding space** | All 5,183 abstracts projected to 2-D with UMAP and labelled by topic (k-means + c-TF-IDF). The live query is placed among its nearest neighbours, with lines to the documents it retrieved. Zoom, pan, hover. |
 | 📊 **Evaluation dashboard** | 12 retrieval pipelines scored on 300 held-out queries with Recall@k, MRR@10, nDCG@10, MAP and Precision: a sortable leaderboard, Recall@k curves, dev-vs-test sweeps of the fusion weight α and the reranker blend β, a rerank-depth sweep, and a per-query scatter of reranking gains (click any dot to replay that query). |
-| ✍️ **Generation (optional)** | With your own Anthropic API key, Claude answers from the top-5 passages with native citations linking each claim back to its source. |
+| ✍️ **Generation (optional)** | With your own API key, Claude or Gemini answers from the top-5 passages. Claude uses native citations that link each claim back to its source; Gemini is asked to cite the numbered passages as [n], and the model list is read live from the Gemini API for your key. The walkthrough's final scene shows the same real answer. |
 
 Nothing runs on a server: the embedding model and the reranker are executed client-side with
 [transformers.js](https://github.com/huggingface/transformers.js) (ONNX Runtime Web) in a Web Worker,
@@ -114,7 +114,7 @@ pipeline/            offline indexing + evaluation (Python)
 web/                 React + TypeScript + Vite single-page app
   public/data/       artefacts produced by build.py (corpus, int8 vectors, map, eval results)
   public/models/     the self-hosted int8 embedder with attention outputs (34 MB, cached by the browser)
-  src/lib/           browser retrieval engine, model worker client, Claude generation
+  src/lib/           browser retrieval engine, model worker client, Claude / Gemini generation
   src/components/    playground, embedding map, evaluation dashboard, charts
   src/explainer/     animated walkthrough: scene engine (SVG + canvas) and 19 query-driven scenes
 .github/workflows/   CI (tests + build) and GitHub Pages deployment

@@ -218,7 +218,7 @@ export default function Playground({ data, modelsReady, dark, pendingQuery, clea
           state={!settings.rerank ? 'skipped' : stage === 'reranking' ? 'active' : run?.rerank ? 'done' : 'idle'}
           progress={stage === 'reranking' && rr.total ? rr.done / rr.total : undefined}
         />
-        <Stage n={5} title="Generate (optional)" ms="Claude · your key" state="idle" />
+        <Stage n={5} title="Generate (optional)" ms="Claude or Gemini · your key" state="idle" />
       </div>
       {error && <p style={{ color: 'var(--down)' }}>{error}</p>}
 
@@ -281,7 +281,7 @@ export default function Playground({ data, modelsReady, dark, pendingQuery, clea
 
           <div className="card" style={{ marginTop: 16 }}>
             <h3>5 · Generate a grounded answer</h3>
-            <p className="sub">The “G” in RAG — Claude answers using only the retrieved passages, with citations.</p>
+            <p className="sub">The “G” in RAG — Claude or Gemini answers using only the retrieved passages, with citations.</p>
             <Answer run={run} data={data} />
           </div>
         </>

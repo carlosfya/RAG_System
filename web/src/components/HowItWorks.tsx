@@ -74,7 +74,7 @@ export default function HowItWorks({ manifest, evalData }: { manifest: Manifest;
             </div>
             <div className="arrow">↓</div>
             <div className="node">
-              <b>Generate (optional)</b>Claude with citations enabled, bring-your-own key
+              <b>Generate (optional)</b>Claude (native citations) or Gemini, bring-your-own key
             </div>
           </div>
         </div>
